@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pay per Laugh - Smile Counter & Price Calculator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom CSS for visual polish and centering the video feed */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        #webcam-container {
+            border: 4px solid #4f46e5;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            border-radius: 1.5rem;
+            overflow: hidden;
+            position: relative;
+            /* Placeholder for initial height before webcam loads */
+            min-height: 200px; 
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        #webcam-container canvas, #webcam-container video {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+        .prediction-box {
+            min-height: 4rem;
+        }
+        .pulse-animation {
+            animation: pulse 0.5s ease-in-out;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+        .earnings-badge {
+            animation: slideIn 0.3s ease-out;
+        }
+        @keyframes slideIn {
+            from { transform: translateY(-10px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 flex flex-col items-center justify-center min-h-screen">
+
+    <div class="max-w-2xl w-full bg-white p-6 sm:p-8 rounded-2xl shadow-xl space-y-6">
+        <div class="text-center">
+            <h1 class="text-3xl font-extrabold text-center text-indigo-700">Pay per Laugh 💰😄</h1>
+            <p class="text-center text-gray-500 mt-2">
+                Detect smiles/laughs using AI, set your price per laugh, and calculate total earnings!
+            </p>
+        </div>
+
+        <!-- Configuration Section -->
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="space-y-3">
+                <label class="block text-sm font-medium text-gray-700">Teachable Machine Model URL</label>
+                <input type="url" id="model-url-input" 
+                       placeholder="Enter Model Link here (e.g., .../models/ID/)" 
+                       value="https://teachablemachine.withgoogle.com/models/NVazPjXiW/"
+                       class="w-full p-3 border border-gray-300 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 text-gray-700">
+            </div>
+            
+            <!-- POINT 3: Text entry for unit price per laugh -->
+            <div class="space-y-3">
+                <label class="block text-sm font-medium text-gray-700">Unit Price per Laugh ($)</label>
+                <div class="relative">
+                    <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+                        <span class="text-gray-500 sm:text-sm">$</span>
+                    </div>
+                    <input type="number" id="price-per-laugh-input" 
+                           min="0" step="0.01" value="0.50"
+                           placeholder="0.50"
+                           class="w-full pl-8 p-3 border border-gray-300 rounded-xl focus:ring-indigo-500 focus:border-indigo-500 text-gray-700">
+                </div>
+                <p class="text-xs text-gray-500">Set your desired price per detected laugh</p>
+            </div>
+        </div>
+
+        <!-- Advanced Settings -->
+        <div class="bg-gray-50 p-4 rounded-xl border border-gray-200">
+            <h3 class="text-sm font-medium text-gray-700 mb-3">⚙️ Detection Settings</h3>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Confidence Threshold: <span id="threshold-value-display">90%</span></label>
+                    <input type="range" id="confidence-threshold-input" min="70" max="99" value="90"
+                           class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                    <div class="flex justify-between text-xs text-gray-500 mt-1">
+                        <span>70%</span>
+                        <span>99%</span>
+                    </div>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Cooldown (seconds)</label>
+                    <input type="number" id="cooldown-input" min="1" max="5" step="0.5" value="2"
+                           class="w-full p-2 border border-gray-300 rounded-lg">
+                    <p class="text-xs text-gray-500 mt-1">Prevents double counting</p>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-600 mb-1">Currency</label>
+                    <select id="currency-select" class="w-full p-2 border border-gray-300 rounded-lg">
+                        <option value="$">USD ($)</option>
+                        <option value="€">EUR (€)</option>
+                        <option value="£">GBP (£)</option>
+                        <option value="¥">JPY (¥)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Webcam Container -->
+        <div id="webcam-container">
+            <p id="webcam-placeholder" class="text-gray-400">Webcam Preview Area</p>
+        </div>
+
+        <!-- Main Controls and Stats -->
+        <div class="space-y-4">
+            <button id="start-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-xl transition duration-200 shadow-md disabled:opacity-50 flex items-center justify-center gap-2">
+                <span>🚀 Load Model and Start Detection</span>
+            </button>
+
+            <!-- Stats Grid -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <!-- Detection Status -->
+                <div class="bg-gray-50 p-4 rounded-xl border border-gray-200">
+                    <p class="text-sm font-medium text-gray-600">Current Status</p>
+                    <div id="status-message" class="text-lg font-semibold text-gray-800 mt-1 prediction-box">
+                        Enter URL above.
+                    </div>
+                </div>
+
+                <!-- Laugh Counter -->
+                <div class="bg-indigo-50 p-4 rounded-xl border border-indigo-200">
+                    <p class="text-sm font-medium text-indigo-700">Total Laughs Detected</p>
+                    <div class="flex items-center gap-2">
+                        <span id="laugh-count" class="text-3xl font-extrabold text-indigo-800">0</span>
+                        <span class="text-sm text-indigo-600">laughs</span>
+                    </div>
+                </div>
+
+                <!-- POINT 4: Total Earnings Display -->
+                <div class="bg-green-50 p-4 rounded-xl border border-green-200">
+                    <p class="text-sm font-medium text-green-700">Total Earnings</p>
+                    <div class="flex items-center gap-2">
+                        <span id="total-earnings" class="text-3xl font-extrabold text-green-800">$0.00</span>
+                        <span class="text-sm text-green-600">earned</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Detailed Info Cards -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Current Prediction -->
+                <div class="bg-yellow-50 p-4 rounded-xl border border-yellow-200">
+                    <p class="text-sm font-medium text-yellow-700">Current AI Prediction</p>
+                    <div id="label-result" class="text-xl font-bold text-yellow-800 mt-1">
+                        Waiting for input...
+                    </div>
+                    <div id="confidence-meter" class="mt-2">
+                        <div class="w-full bg-gray-200 rounded-full h-2.5">
+                            <div id="confidence-bar" class="bg-yellow-600 h-2.5 rounded-full" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Earnings Breakdown -->
+                <div class="bg-purple-50 p-4 rounded-xl border border-purple-200">
+                    <p class="text-sm font-medium text-purple-700">Earnings Breakdown</p>
+                    <div class="space-y-2 mt-2">
+                        <div class="flex justify-between">
+                            <span class="text-gray-600">Price per laugh:</span>
+                            <span id="price-per-laugh-display" class="font-semibold">$0.50</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-gray-600">Laughs detected:</span>
+                            <span id="laugh-count-display" class="font-semibold">0</span>
+                        </div>
+                        <div class="flex justify-between border-t border-purple-200 pt-2">
+                            <span class="text-gray-700 font-medium">Total earnings:</span>
+                            <span id="total-earnings-display" class="text-lg font-bold text-purple-800">$0.00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Control Buttons -->
+            <div class="flex gap-4">
+                <button id="reset-button" class="flex-1 bg-red-500 hover:bg-red-600 text-white font-bold py-3 px-4 rounded-xl transition duration-200 disabled:opacity-50">
+                    🔄 Reset Counters
+                </button>
+                <button id="stop-button" class="flex-1 bg-gray-500 hover:bg-gray-600 text-white font-bold py-3 px-4 rounded-xl transition duration-200">
+                    ⏸️ Stop Detection
+                </button>
+            </div>
+
+            <!-- Session Statistics -->
+            <div class="bg-gray-100 p-4 rounded-xl">
+                <h3 class="font-medium text-gray-700 mb-2">📊 Session Statistics</h3>
+                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-center">
+                    <div>
+                        <p class="text-xs text-gray-500">Detection Accuracy</p>
+                        <p id="avg-confidence" class="font-bold text-gray-800">0%</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">Laughs per Minute</p>
+                        <p id="detection-rate" class="font-bold text-gray-800">0/min</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">Session Duration</p>
+                        <p id="session-time" class="font-bold text-gray-800">00:00</p>
+                    </div>
+                    <div>
+                        <p class="text-xs text-gray-500">Best Streak</p>
+                        <p id="best-streak" class="font-bold text-gray-800">0</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Quick Price Presets -->
+            <div class="bg-blue-50 p-4 rounded-xl border border-blue-200">
+                <h3 class="text-sm font-medium text-blue-700 mb-2">💰 Quick Price Presets</h3>
+                <div class="flex flex-wrap gap-2">
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="0.10">$0.10</button>
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="0.25">$0.25</button>
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="0.50">$0.50</button>
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="1.00">$1.00</button>
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="2.00">$2.00</button>
+                    <button class="price-preset px-3 py-1 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-sm transition" data-price="5.00">$5.00</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+    <script>
+        // --- CONFIGURATION ---
+        const SMILE_LABEL = "Smiling";
+        const DEFAULT_CONFIDENCE_THRESHOLD = 0.90;
+        const DEFAULT_PRICE_PER_LAUGH = 0.50;
+        
+        // --- ENHANCED GLOBAL STATE ---
+        let model, webcam, maxPredictions;
+        let laughCount = 0;
+        let totalEarnings = 0;
+        let wasSmiling = false;
+        let isRunning = false;
+        let lastDetectionTime = 0;
+        let sessionStartTime = null;
+        let detectionHistory = [];
+        let currentStreak = 0;
+        let bestStreak = 0;
+        let pricePerLaugh = DEFAULT_PRICE_PER_LAUGH;
+        let confidenceThreshold = DEFAULT_CONFIDENCE_THRESHOLD;
+        let cooldownTime = 2000; // 2 seconds default
+        let currencySymbol = "$";
+        let sessionTimer = null;
+        
+        // --- DOM Elements ---
+        const startButton = document.getElementById("start-button");
+        const stopButton = document.getElementById("stop-button");
+        const resetButton = document.getElementById("reset-button");
+        const statusMessage = document.getElementById("status-message");
+        const laughCountDisplay = document.getElementById("laugh-count");
+        const labelResultDisplay = document.getElementById("label-result");
+        const modelUrlInput = document.getElementById("model-url-input");
+        const webcamContainer = document.getElementById("webcam-container");
+        const webcamPlaceholder = document.getElementById("webcam-placeholder");
+        const pricePerLaughInput = document.getElementById("price-per-laugh-input");
+        const totalEarningsDisplay = document.getElementById("total-earnings");
+        const confidenceThresholdInput = document.getElementById("confidence-threshold-input");
+        const thresholdValueDisplay = document.getElementById("threshold-value-display");
+        const cooldownInput = document.getElementById("cooldown-input");
+        const currencySelect = document.getElementById("currency-select");
+        const pricePerLaughDisplay = document.getElementById("price-per-laugh-display");
+        const laughCountDisplay2 = document.getElementById("laugh-count-display");
+        const totalEarningsDisplay2 = document.getElementById("total-earnings-display");
+        const confidenceBar = document.getElementById("confidence-bar");
+        const avgConfidenceDisplay = document.getElementById("avg-confidence");
+        const detectionRateDisplay = document.getElementById("detection-rate");
+        const sessionTimeDisplay = document.getElementById("session-time");
+        const bestStreakDisplay = document.getElementById("best-streak");
+        const pricePresets = document.querySelectorAll('.price-preset');
+
+        // --- INITIALIZATION ---
+        function initializePriceSystem() {
+            pricePerLaugh = parseFloat(pricePerLaughInput.value) || DEFAULT_PRICE_PER_LAUGH;
+            confidenceThreshold = parseInt(confidenceThresholdInput.value) / 100;
+            cooldownTime = (parseFloat(cooldownInput.value) || 2) * 1000;
+            currencySymbol = currencySelect.value;
+            
+            updatePriceDisplays();
+            updateThresholdDisplay();
+        }
+
+        // --- ENHANCED FUNCTIONS ---
+
+        // 1. Initialize Model and Webcam
+        async function init() {
+            startButton.disabled = true;
+            stopButton.disabled = false;
+            statusMessage.textContent = "Loading AI model...";
+            initializePriceSystem();
+            
+            const URL = modelUrlInput.value.trim();
+            
+            if (!URL) {
+                statusMessage.textContent = "Error: Please enter the Model Link.";
+                startButton.disabled = false;
+                return;
+            }
+
+            // Clear previous webcam feed
+            while (webcamContainer.firstChild) {
+                webcamContainer.removeChild(webcamContainer.firstChild);
+            }
+
+            try {
+                const modelURL = URL + "model.json";
+                const metadataURL = URL + "metadata.json";
+
+                model = await tmImage.load(modelURL, metadataURL);
+                maxPredictions = model.getTotalClasses();
+
+                // Setup the webcam
+                const flip = true;
+                webcam = new tmImage.Webcam(400, 400, flip);
+                await webcam.setup();
+                await webcam.play();
+                
+                webcamContainer.appendChild(webcam.canvas);
+                sessionStartTime = Date.now();
+                detectionHistory = [];
+                startSessionTimer();
+
+                window.requestAnimationFrame(loop);
+                
+                statusMessage.textContent = `AI Detection Active. Counting '${SMILE_LABEL}'!`;
+                isRunning = true;
+                startButton.innerHTML = '<span>✅ AI Detection Running</span>';
+                startButton.classList.remove('bg-indigo-600', 'hover:bg-indigo-700');
+                startButton.classList.add('bg-green-600', 'hover:bg-green-700');
+                
+            } catch (error) {
+                console.error("Initialization failed:", error);
+                statusMessage.textContent = `Error loading AI model. Check URL. (${error.message})`;
+                webcamContainer.appendChild(webcamPlaceholder);
+                startButton.disabled = false;
+                stopButton.disabled = true;
+                startButton.textContent = "Retry Start";
+            }
+        }
+
+        // 2. Prediction Loop
+        function loop() {
+            if (isRunning) {
+                webcam.update();
+                predict();
+                window.requestAnimationFrame(loop);
+            }
+        }
+
+        // 3. Enhanced Prediction with Price Calculation
+        async function predict() {
+            if (!model || !webcam || !webcam.canvas) return;
+
+            const prediction = await model.predict(webcam.canvas);
+            
+            let bestPrediction = { className: "Unknown", probability: 0 };
+            prediction.forEach(p => {
+                if (p.probability > bestPrediction.probability) {
+                    bestPrediction = p;
+                }
+            });
+
+            // Update UI with current prediction
+            const confidencePercent = (bestPrediction.probability * 100).toFixed(1);
+            labelResultDisplay.textContent = `${bestPrediction.className}: ${confidencePercent}%`;
+            
+            // Update confidence bar with color coding
+            confidenceBar.style.width = `${confidencePercent}%`;
+            confidenceBar.style.backgroundColor = bestPrediction.className === SMILE_LABEL ? 
+                bestPrediction.probability >= confidenceThreshold ? '#10B981' : '#F59E0B' : '#EF4444';
+
+            // --- ENHANCED COUNTING LOGIC WITH COOLDOWN AND PRICE CALCULATION ---
+            const isTargetMatchNow = bestPrediction.className === SMILE_LABEL && 
+                                   bestPrediction.probability >= confidenceThreshold;
+            
+            const currentTime = Date.now();
+            const timeSinceLastDetection = currentTime - lastDetectionTime;
+
+            if (isTargetMatchNow && !wasSmiling && timeSinceLastDetection > cooldownTime) {
+                // New laugh detected after cooldown - POINT 4: Calculate earnings
+                laughCount++;
+                lastDetectionTime = currentTime;
+                
+                // Calculate earnings based on price per laugh - POINT 3 & 4
+                const earnings = pricePerLaugh;
+                totalEarnings += earnings;
+                
+                // Update streak
+                currentStreak++;
+                if (currentStreak > bestStreak) {
+                    bestStreak = currentStreak;
+                    bestStreakDisplay.textContent = bestStreak;
+                }
+                
+                // Record detection
+                detectionHistory.push({
+                    timestamp: currentTime,
+                    confidence: bestPrediction.probability,
+                    earnings: earnings
+                });
+                
+                // Update displays with animations
+                updateDisplaysWithAnimation();
+                
+                // Visual feedback for earnings
+                showEarningNotification(earnings);
+                
+                // Update statistics
+                updateStatistics();
+            } else if (!isTargetMatchNow) {
+                // Reset streak if not smiling
+                currentStreak = 0;
+            }
+
+            wasSmiling = isTargetMatchNow;
+        }
+
+        // 4. Update Displays with Animation
+        function updateDisplaysWithAnimation() {
+            // Animate laugh counter
+            laughCountDisplay.textContent = laughCount;
+            laughCountDisplay2.textContent = laughCount;
+            laughCountDisplay.classList.add('pulse-animation');
+            
+            // Update earnings - POINT 4
+            const formattedEarnings = formatCurrency(totalEarnings);
+            totalEarningsDisplay.textContent = formattedEarnings;
+            totalEarningsDisplay2.textContent = formattedEarnings;
+            totalEarningsDisplay.classList.add('pulse-animation');
+            
+            // Remove animation class after animation completes
+            setTimeout(() => {
+                laughCountDisplay.classList.remove('pulse-animation');
+                totalEarningsDisplay.classList.remove('pulse-animation');
+            }, 500);
+        }
+
+        // 5. Show Earning Notification
+        function showEarningNotification(earnings) {
+            const notification = document.createElement('div');
+            notification.className = 'earnings-badge fixed top-4 right-4 bg-green-500 text-white px-4 py-2 rounded-lg font-bold shadow-lg z-50';
+            notification.textContent = `+${formatCurrency(earnings)} earned!`;
+            document.body.appendChild(notification);
+            
+            setTimeout(() => {
+                notification.remove();
+            }, 2000);
+        }
+
+        // 6. Update Price Displays
+        function updatePriceDisplays() {
+            pricePerLaughDisplay.textContent = `${currencySymbol}${pricePerLaugh.toFixed(2)}`;
+            totalEarningsDisplay.textContent = formatCurrency(totalEarnings);
+            totalEarningsDisplay2.textContent = formatCurrency(totalEarnings);
+        }
+
+        // 7. Format Currency
+        function formatCurrency(amount) {
+            return `${currencySymbol}${amount.toFixed(2)}`;
+        }
+
+        // 8. Update Statistics
+        function updateStatistics() {
+            if (detectionHistory.length > 0) {
+                // Calculate average confidence
+                const avgConfidence = detectionHistory.reduce((sum, d) => sum + d.confidence, 0) / detectionHistory.length;
+                avgConfidenceDisplay.textContent = `${(avgConfidence * 100).toFixed(1)}%`;
+                
+                // Calculate detection rate (laughs per minute)
+                if (sessionStartTime) {
+                    const sessionDuration = (Date.now() - sessionStartTime) / 60000;
+                    const rate = detectionHistory.length / sessionDuration;
+                    detectionRateDisplay.textContent = `${rate.toFixed(1)}/min`;
+                }
+            }
+        }
+
+        // 9. Start Session Timer
+        function startSessionTimer() {
+            if (sessionTimer) clearInterval(sessionTimer);
+            
+            sessionTimer = setInterval(() => {
+                if (sessionStartTime && isRunning) {
+                    const elapsed = Date.now() - sessionStartTime;
+                    const minutes = Math.floor(elapsed / 60000);
+                    const seconds = Math.floor((elapsed % 60000) / 1000);
+                    sessionTimeDisplay.textContent = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+                }
+            }, 1000);
+        }
+
+        // 10. Stop Detection
+        function stopDetection() {
+            isRunning = false;
+            if (webcam) {
+                webcam.stop();
+            }
+            if (sessionTimer) {
+                clearInterval(sessionTimer);
+            }
+            startButton.disabled = false;
+            stopButton.disabled = true;
+            startButton.innerHTML = '<span>🚀 Load Model and Start Detection</span>';
+            startButton.classList.remove('bg-green-600', 'hover:bg-green-700');
+            startButton.classList.add('bg-indigo-600', 'hover:bg-indigo-700');
+            statusMessage.textContent = "Detection stopped.";
+        }
+
+        // 11. Reset All Counters
+        function resetAll() {
+            laughCount = 0;
+            totalEarnings = 0;
+            detectionHistory = [];
+            currentStreak = 0;
+            bestStreak = 0;
+            sessionStartTime = isRunning ? Date.now() : null;
+            
+            updateDisplaysWithAnimation();
+            updateStatistics();
+            
+            avgConfidenceDisplay.textContent = "0%";
+            detectionRateDisplay.textContent = "0/min";
+            sessionTimeDisplay.textContent = "00:00";
+            bestStreakDisplay.textContent = "0";
+            
+            statusMessage.textContent = "Counters reset. Detection continues.";
+        }
+
+        // 12. Update Threshold Display
+        function updateThresholdDisplay() {
+            thresholdValueDisplay.textContent = `${Math.round(confidenceThreshold * 100)}%`;
+        }
+
+        // --- EVENT HANDLERS ---
+        startButton.addEventListener('click', () => {
+            if (!startButton.disabled) {
+                init();
+            }
+        });
+
+        stopButton.addEventListener('click', stopDetection);
+        resetButton.addEventListener('click', resetAll);
+
+        // POINT 3: Price per laugh input handler
+        pricePerLaughInput.addEventListener('input', () => {
+            pricePerLaugh = parseFloat(pricePerLaughInput.value) || DEFAULT_PRICE_PER_LAUGH;
+            updatePriceDisplays();
+            updateStatistics();
+        });
+
+        // Confidence threshold slider
+        confidenceThresholdInput.addEventListener('input', () => {
+            confidenceThreshold = parseInt(confidenceThresholdInput.value) / 100;
+            updateThresholdDisplay();
+        });
+
+        // Cooldown input
+        cooldownInput.addEventListener('input', () => {
+            cooldownTime = (parseFloat(cooldownInput.value) || 2) * 1000;
+        });
+
+        // Currency selector
+        currencySelect.addEventListener('change', () => {
+            currencySymbol = currencySelect.value;
+            updatePriceDisplays();
+        });
+
+        // Price presets
+        pricePresets.forEach(preset => {
+            preset.addEventListener('click', () => {
+                const price = parseFloat(preset.getAttribute('data-price'));
+                pricePerLaughInput.value = price.toFixed(2);
+                pricePerLaugh = price;
+                updatePriceDisplays();
+                
+                // Highlight the selected preset
+                pricePresets.forEach(p => p.classList.remove('bg-blue-300'));
+                preset.classList.add('bg-blue-300');
+            });
+        });
+
+        // Initialize on load
+        window.onload = () => {
+            statusMessage.textContent = "Ready. Enter AI model link and price, then click start.";
+            startButton.disabled = false;
+            stopButton.disabled = true;
+            initializePriceSystem();
+            
+            // Set initial model URL
+            modelUrlInput.value = "https://teachablemachine.withgoogle.com/models/NVazPjXiW/";
+        };
+
+    </script>
+</body>
+</html>
